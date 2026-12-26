@@ -1,6 +1,7 @@
 import { createServer } from 'node:http';
 import { MongoClient } from 'mongodb';
 import { Bot } from './bot.js';
+import { Writer } from './ai.js';
 import { Login } from './login.js';
 import { X } from './x.js';
 
@@ -21,7 +22,7 @@ createServer(async (q, r) => {
   try {
     if (u.pathname === '/api/health') {
       r.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-store' });
-      return r.end(JSON.stringify({ ok: true, running, missing }));
+      return r.end(JSON.stringify({ ok: true, running, missing, replies: env.ANTHROPIC_API_KEY ? 'claude' : 'lines' }));
     }
     if (login && u.pathname === `/connect/${login.door}`) { r.writeHead(302, { location: await login.start(), 'cache-control': 'no-store' }); return r.end(); }
     if (login && u.pathname === '/callback') {
@@ -53,9 +54,10 @@ async function run() {
   const me = await login.who();
   if (running || !me) return;
   running = true;
-  const bot = new Bot({ x: new X({ token: login.token, base: env.X_API_BASE }), me, db, settings: { ...(env.DAILY_USD && { dailyUsd: Number(env.DAILY_USD) }) } });
+  const writer = env.ANTHROPIC_API_KEY ? new Writer({ key: env.ANTHROPIC_API_KEY, model: env.CLAUDE_MODEL, base: env.ANTHROPIC_BASE_URL }) : null;
+  const bot = new Bot({ writer, x: new X({ token: login.token, base: env.X_API_BASE }), me, db, settings: { ...(env.DAILY_USD && { dailyUsd: Number(env.DAILY_USD) }) } });
   await bot.prepare();
-  console.log(`Running as @${me.username}`);
+  console.log(`Running as @${me.username}, replies from ${writer ? writer.model : 'lines.js'}`);
   loop('mentions', 20_000, () => bot.readMentions());
   loop('watches', 15_000, () => bot.checkWatches());
   loop('sending', 3_000, () => bot.send());

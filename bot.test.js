@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { after, before, beforeEach, test } from 'node:test';
 import { MongoClient } from 'mongodb';
+import { tidy, Writer } from './ai.js';
 import { Bot } from './bot.js';
 import { asksForDex, command } from './detect.js';
 import { SHUT } from './lines.js';
@@ -155,4 +156,33 @@ test('refuses to connect the wrong account', async () => {
   account = 'someoneelse'; const login = newLogin(); const u = new URL(await login.start());
   await assert.rejects(login.finish({ code: 'c', state: u.searchParams.get('state') }), /Switch to @antidexscreener/);
   assert.equal(await login.who(), null); account = 'antidexscreener';
+});
+
+test('Claude writes the answer once per comment, and a saved line covers every failure', async () => {
+  let n = 0, say = 'You typed two words and both were wrong.', code = 200, stop = 'end_turn', last;
+  const claude = createServer(async (q, r) => {
+    let body = ''; for await (const c of q) body += c; last = JSON.parse(body); n += 1;
+    r.writeHead(code); r.end(JSON.stringify({ stop_reason: stop, content: [{ type: 'text', text: say }], usage: { input_tokens: 400, output_tokens: 20 } }));
+  });
+  await new Promise((r) => claude.listen(0, r));
+  const b = make(); b.writer = new Writer({ key: 'k', base: `http://127.0.0.1:${claude.address().port}`, log() {}, now: () => clock });
+  const ask = (id, text = 'pay dex') => inbox.push(tag(id, 100 + id, '@bot', { id: String(id - 50), author_id: '7', text }, `T${id}`));
+  try {
+    const bad = { id: '40', author_id: '7', text: '@dev pay dex or im out https://t.co/x' };
+    inbox = [tag(100, 5, '@bot', bad), tag(101, 6, '@bot', bad)]; await run(b);
+    assert.equal(n, 1); assert.equal(sent[0].text, say); assert.equal(JSON.parse(last.messages[0].content).comment, 'pay dex or im out');
+    ask(110); await run(b); assert.ok(SHUT.includes(sent[1].text), 'a repeat becomes a saved line');
+    say = 'Buy $SCAM at scam.fun'; ask(120); await run(b); assert.ok(SHUT.includes(sent[2].text), 'banned words');
+    say = 'Fine words here.'; stop = 'refusal'; ask(130); await run(b); assert.ok(SHUT.includes(sent[3].text), 'refusal');
+    stop = 'end_turn'; code = 500; ask(140); await run(b); assert.ok(SHUT.includes(sent[4].text), 'outage');
+    const calls = n; ask(150); await run(b); assert.equal(n, calls, 'rests after an outage'); assert.equal(sent.length, 6);
+    clock += 61_000; code = 200; ask(160); fail = 429; await run(b); const after = n; clock += 61_000; await run(b);
+    assert.equal(sent.at(-1).text, 'Fine words here.'); assert.equal(n, after, 'a rate limited answer is not written twice');
+  } finally { claude.close(); }
+});
+
+test('only clean replies pass', () => {
+  assert.equal(tidy('"Door is open, wen moon."'), 'Door is open, wen moon.');
+  for (const t of ['', 'gm @elonmusk go away', 'visit pump.fun now', 'send $5 please', 'As an AI I will not', 'lol 😂 shut it now', 'x'.repeat(201), 'line one\nline two']) assert.equal(tidy(t), null, t);
+  assert.ok(SHUT.every((t) => t.length <= 200));
 });

@@ -1,4 +1,4 @@
-import { asksForDex, command } from './detect.js';
+import { asksForDex, clean, command } from './detect.js';
 import * as lines from './lines.js';
 
 const HOUR = 3_600_000;
@@ -6,8 +6,8 @@ export const PRICE = { read: 0.005, user: 0.01, reply: 0.01 };
 const newest = (a, b) => (!a || BigInt(b) > BigInt(a) ? b : a);
 
 export class Bot {
-  constructor({ x, db, me, log = console.log, now = Date.now, settings = {} }) {
-    Object.assign(this, { x, me, log, now });
+  constructor({ x, db, me, writer = null, log = console.log, now = Date.now, settings = {} }) {
+    Object.assign(this, { x, me, writer, log, now });
     this.set = { dailyUsd: 50, watchHours: 24, updateHours: 3, callsPerPerson: 15, callsPerThread: 8, autoPerThread: 40, watches: 200, ...settings };
     this.state = db.collection('state');
     this.outbox = db.collection('outbox');
@@ -71,7 +71,7 @@ export class Bot {
       this.outbox.countDocuments({ caller: p.author_id, ...recent }), this.outbox.countDocuments({ thread: p.conversation_id, ...recent })]);
     if (byPerson >= this.set.callsPerPerson || inThread >= this.set.callsPerThread) return;
     // Keyed by the comment, so ten people tagging the bot under it still get one answer.
-    await this.queue(`shut:${p.parent.id}`, p.id, await this.line(), { caller: p.author_id, thread: p.conversation_id });
+    await this.queue(`shut:${p.parent.id}`, p.id, await this.line(), { about: clean(p.parent.text), caller: p.author_id, thread: p.conversation_id });
   }
 
   // Replies under a post that tags the bot carry its handle too. While that post's author has a watch on, those are answered directly.
@@ -80,7 +80,7 @@ export class Bot {
     if ((await this.state.findOne({ _id: 'direct' }))?.blockedUntil > this.now() || (await this.quiet.findOne({ _id: p.author_id }))) return true;
     const day = { at: { $gt: this.now() - 24 * HOUR } };
     if ((await this.outbox.countDocuments({ target: p.author_id, ...day })) || (await this.outbox.countDocuments({ thread: p.conversation_id, target: { $exists: true }, ...day })) >= this.set.autoPerThread) return true;
-    await this.queue(`shut:${p.id}`, p.id, await this.line(), { target: p.author_id, thread: p.conversation_id });
+    await this.queue(`shut:${p.id}`, p.id, await this.line(), { about: clean(p.text), target: p.author_id, thread: p.conversation_id });
     return true;
   }
 
@@ -88,6 +88,17 @@ export class Bot {
     const used = new Set((await this.outbox.find({ thread: { $exists: true } }).sort({ at: -1 }).limit(12).toArray()).map((o) => o.text));
     const fresh = lines.SHUT.filter((t) => !used.has(t));
     return fresh[Math.floor(Math.random() * fresh.length)];
+  }
+
+  // Written when it is sent, so a comment tagged by many people is only written once. A rate limited answer keeps its words.
+  async words(o) {
+    if (!this.writer || !o.about || o.written) return o.text;
+    const recent = (await this.outbox.find({ about: { $exists: true }, status: 'sent' }).sort({ at: -1 }).limit(8).toArray()).map((s) => s.text);
+    const { text, usd } = await this.writer.write(o.about, recent);
+    if (usd) await this.charge(usd);
+    if (!text || recent.includes(text)) return o.text;
+    await this.outbox.updateOne({ _id: o._id }, { $set: { text, written: true } });
+    return text;
   }
 
   async watch(p) {
@@ -136,9 +147,10 @@ export class Bot {
       if (!o) return;
       const mark = (set) => this.outbox.updateOne({ _id: o._id }, { $set: set });
       try {
-        const post = await this.x.reply(o.to, o.text);
-        await Promise.all([mark({ status: 'sent', post }), this.charge(PRICE.reply)]);
-        this.log(`answered ${o._id}`);
+        const text = await this.words(o);
+        const post = await this.x.reply(o.to, text);
+        await Promise.all([mark({ status: 'sent', post, text }), this.charge(PRICE.reply)]);
+        this.log(`answered ${o._id}${text === o.text ? '' : ' with Claude'}`);
       } catch (e) {
         if (e.status === 429) { await mark({ status: 'queued', after: e.resetAt ?? this.now() + 60_000 }); return; }
         // A timeout or a 5xx may have posted it. Repeating it could double post, so it is left.
