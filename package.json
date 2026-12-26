@@ -1,0 +1,15 @@
+{
+  "name": "antidexscreener",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node index.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "mongodb": "^6.12.0"
+  },
+  "license": "MIT"
+}
