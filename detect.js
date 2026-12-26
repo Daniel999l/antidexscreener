@@ -6,7 +6,7 @@ const ASKS = [
   new RegExp(String.raw`\b${DEX}\s+(?:is\s+)?paid\s*(?:yet\s*)?\?`),
   new RegExp(String.raw`\b(?:is|did|has|have|can|will|u|you|dev|devs|team)\b[^.!?]{0,30}\b(?:paid|pay|paying)\b[^.!?]{0,12}\b${DEX}\b`),
 ];
-const DEFENDS = /\b(?:don'?t|do\s+not|never|no\s+need\s+to|stop|not\s+going\s+to|won'?t|refuse\s+to|instead\s+of|why\s+would\s+(?:you|anyone|they))\s+(?:\w+\s+){0,3}(?:pay|paying|buy|boost)/;
+const DEFENDS = /\b(?:don'?t|do\s+not|never|no\s+need\s+to|stop|not\s+going\s+to|won'?t|refuse\s+to|instead\s+of|why\s+would\s+(?:you|anyone|they)|(?:tell|tells|telling|told|ask|asks|asking|asked|beg|begging|spam|spamming|force|forced|forcing)\s+(?:\w+\s+){0,4}to)\s+(?:\w+\s+){0,3}(?:pay|paying|buy|boost)/;
 
 export const clean = (text) => text.toLowerCase().replace(/[’‘]/g, "'").replace(/https?:\/\/\S+/g, ' ').replace(/@\w+/g, ' ').replace(/\s+/g, ' ').trim();
 

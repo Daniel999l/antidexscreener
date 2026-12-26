@@ -12,7 +12,7 @@ import { X } from './x.js';
 test('tells asking from everything else', () => {
   for (const t of ['pay dex', 'Dev pay for dexscreener pls', 'DEX paid?', 'wen dex', 'when is dex', 'dex not paid 👎', 'dex when', 'did the dev pay dex yet', 'update dexscreener ser', '@proj Pay the dex', 'has team paid for dex?', 'is dex paid?', 'dexscreener paid yet?'])
     assert.ok(asksForDex(t), t);
-  for (const t of ['dex is paid', 'Dex paid ✅', "don't pay dex", 'never pay for dexscreener', 'great product', 'I trade on a dex', 'stop asking them to pay dex', 'chart on dexscreener looks good', 'why would anyone pay dex'])
+  for (const t of ['dex is paid', 'Dex paid ✅', "don't pay dex", 'never pay for dexscreener', 'great product', 'I trade on a dex', 'stop asking them to pay dex', 'chart on dexscreener looks good', 'why would anyone pay dex', 'Every launch gets the same bots in the replies telling the dev to pay dex.', 'they keep asking us to pay dex', 'I got told to pay for dexscreener again'])
     assert.ok(!asksForDex(t), t);
   assert.equal(command('@a @bot watch', 'bot'), 'watch');
   assert.equal(command('gm @Bot Stop', 'bot'), 'stop');
@@ -185,4 +185,14 @@ test('only clean replies pass', () => {
   assert.equal(tidy('"Door is open, wen moon."'), 'Door is open, wen moon.');
   for (const t of ['', 'gm @elonmusk go away', 'visit pump.fun now', 'send $5 please', 'As an AI I will not', 'lol 😂 shut it now', 'x'.repeat(201), 'line one\nline two']) assert.equal(tidy(t), null, t);
   assert.ok(SHUT.every((t) => t.length <= 200));
+});
+
+test('a post that tags the bot, and anyone with a watch, is never told to shut it', async () => {
+  const news = { id: '90', author_id: '5', text: 'When people say pay dex you tag @bot under it' };
+  inbox = [tag(100, 7, '@user5 @bot interesting', news, '90'), tag(101, 8, '@user5 @bot love it', news, '90')];
+  await run(); assert.equal(sent.length, 0);
+  inbox.push(tag(110, 5, '@bot watch')); await run(); sent.length = 0;
+  inbox.push(tag(120, 9, '@bot', { id: '95', author_id: '5', text: 'pay dex' }, 'Z')); await run(); assert.equal(sent.length, 0);
+  inbox.push(tag(130, 9, '@bot', { id: '96', author_id: '7', text: '@user5 @bot pay dex' }, '90')); await run();
+  assert.deepEqual(sent.map((s) => s.to), ['130']);
 });

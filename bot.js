@@ -66,6 +66,9 @@ export class Bot {
     if (what === 'stop') return this.stop(p);
     if (p.parent && asksForDex(p.text) && (await this.direct(p))) return;
     if (!p.parent || [this.me.id, p.author_id].includes(p.parent.author_id) || !asksForDex(p.parent.text)) return;
+    // Replies under a post that tags the bot carry its handle without anyone calling it, and a post being watched is never the one to answer.
+    if (p.parent.id === p.conversation_id && p.parent.text.toLowerCase().includes(`@${this.me.username.toLowerCase()}`)) return;
+    if (await this.watches.findOne({ user: p.parent.author_id, live: true, until: { $gt: this.now() } })) return;
     const recent = { at: { $gt: this.now() - 24 * HOUR } };
     const [byPerson, inThread] = await Promise.all([
       this.outbox.countDocuments({ caller: p.author_id, ...recent }), this.outbox.countDocuments({ thread: p.conversation_id, ...recent })]);
